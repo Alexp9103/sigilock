@@ -45,7 +45,7 @@ document.getElementById('nom').textContent=N;
 document.getElementById('ini').textContent=N.charAt(0).toUpperCase();
 const chat=document.getElementById('chat'),opts=document.getElementById('opts');
 const hora=()=>new Date().toLocaleTimeString('es-DO',{hour:'numeric',minute:'2-digit'});
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const RAPIDO=q.has('rapido');const sleep=ms=>new Promise(r=>setTimeout(r,RAPIDO?0:ms));
 const rd=n=>'RD$'+n.toLocaleString('en-US');
 const norm=x=>x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
 function add(txt,who){const d=document.createElement('div');d.className='m '+who;d.textContent=txt;const t=document.createElement('span');t.className='t';t.textContent=hora()+(who=='me'?' ✓✓':'');d.appendChild(t);chat.appendChild(d);chat.scrollTop=chat.scrollHeight}
@@ -55,13 +55,32 @@ const MENU=["Ver cortes y precios","Hacer pedido","Horario","Delivery"];
 let st={paso:null};
 function user(txt){add(txt,'me');responder(txt)}
 function corte(t){return [...CORTES].sort((a,b)=>b[0].length-a[0].length).find(c=>t.includes(norm(c[0]))||t.includes(norm(c[0]).split(' ')[0]))}
+const NUM={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10};
+function libras(t){
+  let x=t.replace(/libras?|lbs?|\blb\b/g,'').trim();
+  let n=null;
+  if(/media|medio/.test(x)&&!/y media/.test(x))n=0.5;
+  else if(/cuarto/.test(x))n=0.25;
+  else{const m=x.match(/-?\d+(?:[.,]\d+)?/);if(m)n=parseFloat(m[0].replace(',','.'));else{const w=Object.keys(NUM).find(k=>x.split(" ").includes(k));if(w)n=NUM[w]}
+    if(n!=null&&/y media/.test(x))n+=0.5;if(n!=null&&/y cuarto/.test(x))n+=0.25}
+  return n;
+}
+function cuantoStr(n){return (Number.isInteger(n)?n:n.toFixed(2).replace(/0$/,'')).toString().replace('.',',')+(n==1?' lb':' lb')}
 async function responder(raw){
-  const t=norm(raw);
-  if(st.paso=='corte'){st.c=corte(t)||CORTES[0];st.paso='lbs';return bot(`${st.c[0]} a ${rd(st.c[1])} la libra. ¿Cuántas libras?`,["1 lb","2 lb","3 lb","5 lb"])}
-  if(st.paso=='lbs'){st.lb=parseFloat(raw)||1;st.paso='entrega';return bot(`Perfecto: ${st.lb} lb de ${st.c[0]} = ${rd(st.lb*st.c[1])}.\n¿Lo pasas a buscar o te lo enviamos?`,["Paso a buscarlo","Delivery"])}
-  if(st.paso=='entrega'){st.del=t.includes('deliv')||t.includes('envi');st.paso='nombre';opts.innerHTML='';return bot(st.del?'¿A qué dirección y a nombre de quién?':'¿A nombre de quién lo dejamos listo?')}
-  if(st.paso=='nombre'){st.nom=raw.split(/[ ,]/)[0];st.paso='pago';return bot(`Gracias, ${st.nom}. ¿Cómo prefieres pagar?`,["Transferencia","Tarjeta","Efectivo"])}
-  if(st.paso=='pago'){st.paso=null;const total=st.lb*st.c[1]+(st.del?150:0);return bot(`✅ Pedido recibido\n${st.lb} lb de ${st.c[0]}${st.del?'\nDelivery: RD$150':''}\nTotal: ${rd(total)} · ${raw}\n\nLo dejamos cortado y empacado al vacío para mañana a las 10:00 a. m. Te aviso por aquí cuando esté listo.`,["Ver cortes y precios","Gracias"])}
+  const t=norm(raw).trim();
+  if(/^(menu|cancelar|cancela|empezar|inicio)$/.test(t)){st={paso:null};return bot('Listo, empezamos de nuevo. ¿En qué te ayudo?',MENU)}
+  if(st.paso=='corte'){const c=corte(t);if(!c)return bot('Ese corte no lo tenemos ahora mismo 😕 Estos son los disponibles:',CORTES.map(c=>c[0]));st.c=c;st.paso='lbs';return bot(`${st.c[0]} a ${rd(st.c[1])} la libra. ¿Cuántas libras?`,["1 lb","2 lb","3 lb","5 lb"])}
+  if(st.paso=='lbs'){const n=libras(t);
+    if(n==null||isNaN(n))return bot('No te entendí la cantidad. Escríbela en libras, por ejemplo: 2, 1.5 o media libra.',["1 lb","2 lb","3 lb","5 lb"]);
+    if(n<0.25)return bot('El mínimo es un cuarto de libra (0.25 lb). ¿Cuántas libras quieres?',["1 lb","2 lb","3 lb"]);
+    if(n>50){st.paso=null;return bot(`${n} libras es un pedido grande 💪 Para pedidos de más de 50 lb te pongo en contacto con el encargado para darte precio especial. ¿Te escribe él a este número?`,["Sí, que me escriba","Mejor menos libras"])}
+    st.lb=n;st.paso='entrega';return bot(`Perfecto: ${cuantoStr(n)} de ${st.c[0]} = ${rd(Math.round(n*st.c[1]))}.\n¿Lo pasas a buscar o te lo enviamos?`,["Paso a buscarlo","Delivery"])}
+  if(st.paso=='entrega'){if(/deliv|envi|domicil|llev/.test(t))st.del=true;else if(/busc|recog|paso|retir|voy/.test(t))st.del=false;else return bot('¿Lo pasas a buscar o te lo enviamos?',["Paso a buscarlo","Delivery"]);st.paso='nombre';opts.innerHTML='';return bot(st.del?'¿A qué dirección y a nombre de quién?':'¿A nombre de quién lo dejamos listo?')}
+  if(st.paso=='nombre'){const nm=raw.trim().split(/[ ,]/)[0];if(nm.length<2||/\d/.test(nm))return bot(st.del?'Escríbeme tu nombre y la dirección, por ejemplo: Ana, Los Jardines calle 5.':'¿Me dices tu nombre?');st.nom=nm.charAt(0).toUpperCase()+nm.slice(1);st.paso='pago';return bot(`Gracias, ${st.nom}. ¿Cómo prefieres pagar?`,["Transferencia","Tarjeta","Efectivo"])}
+  if(st.paso=='pago'){const pg=/transf/.test(t)?'Transferencia':/tarj|card|credito|debito/.test(t)?'Tarjeta':/efect|cash|contado/.test(t)?'Efectivo':null;if(!pg)return bot('Aceptamos transferencia, tarjeta o efectivo. ¿Cuál prefieres?',["Transferencia","Tarjeta","Efectivo"]);st.paso=null;const total=Math.round(st.lb*st.c[1])+(st.del?150:0);return bot(`✅ Pedido recibido\n${cuantoStr(st.lb)} de ${st.c[0]}${st.del?'\nDelivery: RD$150':''}\nTotal: ${rd(total)} · ${pg}\n\nLo dejamos cortado y empacado al vacío para mañana a las 10:00 a. m. Te aviso por aquí cuando esté listo.`,["Ver cortes y precios","Gracias"])}
+  if(/que me escriba/.test(t))return bot('Perfecto, ya le pasé tu número al encargado. Te escribe hoy mismo.',MENU);
+  if(/menos libras/.test(t)){st.paso='lbs';return bot('Claro, ¿cuántas libras?',["1 lb","2 lb","3 lb","5 lb"])}
+  if(/pollo|pescado|salmon|chuleta|molida|cordero|chivo/.test(t))return bot("Eso no lo tenemos en este momento 😕 Estos son los cortes disponibles:\n"+CORTES.map(c=>"• "+c[0]+": "+rd(c[1])+"/lb").join("\n"),["Hacer pedido"]);
   if(/precio|cuanto|cuesta|corte|tienen|hay|libra|ribeye|tomahawk|picanha|churrasco|strip|costilla/.test(t)){const c=corte(t);if(c&&/ribeye|tomahawk|picanha|churrasco|strip|costilla/.test(t)){st.c=c;st.paso='lbs';return bot(`Sí, tenemos ${c[0]} disponible para mañana: ${rd(c[1])} la libra. ¿Cuántas libras te separo?`,["1 lb","2 lb","3 lb","5 lb"])}return bot('Cortes disponibles hoy:\n'+CORTES.map(c=>`• ${c[0]}: ${rd(c[1])}/lb`).join('\n')+'\n\n¿Quieres hacer un pedido?',["Hacer pedido","Delivery"])}
   if(/pedido|ordenar|comprar|separ|reserv/.test(t)){st.paso='corte';return bot('Claro. ¿Qué corte quieres?',CORTES.map(c=>c[0]))}
   if(/deliv|envi|domicilio/.test(t))return bot(`Hacemos delivery en ${ZONA} por RD$150. Pedidos antes de las 5:00 p. m. llegan el mismo día.`,["Hacer pedido","Ver cortes y precios"]);
