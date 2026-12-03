@@ -40,7 +40,8 @@ const q=new URLSearchParams(location.search);
 const N=q.get('negocio')||'Barbería Demo';
 const ZONA=q.get('zona')||'Santiago';
 const DEP=q.get('deposito')||'200';
-const SERV=[["Corte",400],["Corte + barba",600],["Barba",250],["Corte de niño",300]];
+// precios por URL: ?corte=2000&nino=1500 (si se da corte, solo salen los servicios con precio dado)
+const SERV=q.get('corte')?[["Corte",+q.get('corte')],["Corte + barba",+q.get('combo')],["Barba",+q.get('barba')],["Corte de niño",+q.get('nino')]].filter(s=>s[1]>0):[["Corte",400],["Corte + barba",600],["Barba",250],["Corte de niño",300]];
 const HORARIO="Lunes a sábado de 9:00 a. m. a 8:00 p. m.\nDomingo de 9:00 a. m. a 2:00 p. m.";
 document.getElementById('nom').textContent=N;
 document.getElementById('ini').textContent=N.replace(/^barber[ií]a\s*/i,'').charAt(0).toUpperCase()||'B';
